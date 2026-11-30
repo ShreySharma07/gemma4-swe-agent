@@ -671,6 +671,14 @@ Read-only analysis found no identifiable repository-source edit in any D trace; 
 **New lightweight CPU evidence, not a causal result:** the preserved C NPZ has maximum window length 8,191, excluding the inspected 8,192-token hard clipping conditional on preprocessing provenance. Supervised labels/window range 23–4,726; training averages window means while validation weights supervised tokens. Actual action/phase shares remain unknown without missing rendered examples/tokenizer. [Audit and reproduction](atul_data_training_cpu_audit_20261016.md). These recommendations have not been implemented or behaviorally tested. No GPU job, model load, retraining, notebook push, D/D0 retry, submission or Git push was performed; prior findings and contributor sections are preserved.
 
 
+### Nov 30: slot 3, v32r2 submitted (ref 59149024)
+
+- **Shrey:** "Yes, submit v32r2" (final-week plan slot 3; also the tie rule's pick, v32 on a tie).
+- **Guards before submitting:** nothing pending, and no submission since v26r1 (Nov 27). The zip SHA-256 matches the compiled build (cb01ca527d1c2ec1…). Same file list as v32; only `prompts/system.md` differs. Pre-registered in `docs/experiments.md` (`bcbb90c`) before submitting.
+- **Submitted:** ref 59149024, 08:41:01 UTC Nov 30, status PENDING.
+- **Calendar:** the Nov 28 and Nov 29 UTC slots went unused while v32r2 waited for the go-ahead. Scoring has taken about 24–33 h, so v32r2 should score around Dec 1. One more slot (Dec 1) remains, but its score may not land before finals are due on Dec 2.
+- **Finals, as things stand:** v17 for the 31B. For E4B the families are tied at 0.045, so the rule gives v26 (0.06 draw) unless Shrey picks v32 (0.06 draw). v32r2 can only move the v32 mean.
+
 ### Nov 28: v26r1 scored 0.03; the two E4B families are tied at 0.045
 
 - **v26r1_e4b: 0.03** (ref 58981540, COMPLETE, read 08:41 UTC Nov 28). The pre-registered prediction of 0.04–0.08 missed (below range).
