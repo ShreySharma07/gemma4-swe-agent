@@ -694,6 +694,14 @@ Read-only analysis found no identifiable repository-source edit in any D trace; 
   - Inside noise or worse: LoRA SFT and DPO, two-phase locate-then-edit, longer caps.
   - Main failure: sessions that never edit. 218 of 240 no-edit sessions had seen the gold file at about step 1.
 
+**Why the two 0.17-private runs weren't finals (Shrey's question, Dec 3):**
+- Private scores stay hidden until after the deadline. At selection time these two runs showed public 0.08 (v15b) and 0.10 (v27), the lowest in their family, so every rule based on what we could see ranked them last.
+- Their 0.17 was a lucky draw. The family's private mean is 0.146, and 0.17 is about one standard deviation (+1.5 tasks) above it.
+- **Which runs were selected isn't recorded.** The API has no selection flag and the browser pane isn't signed in. Our final 0.13 equals the private score of N1 (or v7), so the selected pair was N1 plus something at or below 0.13. That fits two cases: our rule (v17 family plus an E4B), or Kaggle's automatic pick of the top public runs (v17 0.10 plus N1 0.13).
+- **What we controlled:**
+  - Spend both finals on the 31B family. A best-of-two adds about +0.8 task, and our E4B (about 0.05) had little chance at the small-model prize.
+  - Within the family, prefer the oldest runs, because ties go to the earliest submission.
+
 **What this changes in our retrospective:**
 - The 7-task gap to the public 0.24 was mostly best-of-N inflation. On true level we were about 1–2 tasks below the best legitimate teams.
 - What cost us the most on the private board was the final pick: v17 scored 0.13 privately, while two of our own runs scored 0.17. But no public-score rule could have found them, since their public scores were 0.08 and 0.10.
