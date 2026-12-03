@@ -671,6 +671,33 @@ Read-only analysis found no identifiable repository-source edit in any D trace; 
 **New lightweight CPU evidence, not a causal result:** the preserved C NPZ has maximum window length 8,191, excluding the inspected 8,192-token hard clipping conditional on preprocessing provenance. Supervised labels/window range 23–4,726; training averages window means while validation weights supervised tokens. Actual action/phase shares remain unknown without missing rendered examples/tokenizer. [Audit and reproduction](atul_data_training_cpu_audit_20261016.md). These recommendations have not been implemented or behaviorally tested. No GPU job, model load, retraining, notebook push, D/D0 retry, submission or Git push was performed; prior findings and contributor sections are preserved.
 
 
+### Dec 3: final results, and what the top teams did
+
+**Our result.** Private **0.13**, rank **3,884 / 7,238** (inside a 1,461-team tie at 0.13). Public 0.18, rank 1,348. The final selection was not logged here; the 0.13 matches N1 (v17's resubmission). All our public and private scores are in `results/runs/final_lb/our_submissions_public_private.csv`.
+- **31B, v14 family (8 runs):** public mean 0.144, private mean 0.146 (about 8.5 of 58 tasks). Family means agree across boards; single draws don't. Our best private draws were 0.17: v15b (Oct 22, public 0.08) and v27 (Nov 20, public 0.10).
+- **E4B (6 runs):** private mean 0.03. v32r2 0.06 public / 0.05 private; v26r1 0.03 / 0.01; v32r1 0.03 / 0.00.
+- **Correction to our noise model.** Each board scores **58 tasks**, not 120, so 1 task ≈ 1.7 pp on the displayed score, not 0.8. A census of identical resubmissions (the 965th-place write-up) puts σ at about 1.4–1.6 tasks per run.
+
+**Private board:** 0.34 ×1, 0.22 ×3, 0.20 ×39, 0.18 ×262, 0.17 ×979, 0.15 ×1,715, 0.13 ×1,461. Ties are ordered by submission time (earliest first).
+
+**1st, Yurnero (0.34): a harness exploit, not a better agent** (their write-up, "On the Robustness and Integrity of SWE Benchmarks", Dec 2).
+- *Method 1:* code in the submitted patch could influence the pytest report that grading reads, so tests were reported as passed without running. Its public 0.29 disappeared after a silent host fix on Nov 18. They estimate 0.84 if applied to every task.
+- *Method 2 (final score):* the patch changes repository code so that, only during the fail-to-pass tests (whose names come from the diff), functions return always-equal placeholders or expected values read from the test source. 15/58 public.
+- They used a simple prompt and no LoRA. They tuned against SWE-rebench solve rate, which they say tracked the leaderboard. How the host will treat this is undecided; the comments are split.
+
+**2nd, zegggg (0.22):** a forum post says it was a copy of a public notebook (public 0.17, private 0.22) that won the 0.22 tie by submitting earliest (Oct 23). Unverified, but the board order fits.
+
+**Legitimate entries:** every agent that really fixed bugs landed around 0.15–0.22 private, inside the noise of a true level of about 9–11 tasks.
+- *965th write-up:* of 989 teams at ≥ 0.20 public, only 11 stayed at ≥ 0.20 private. Within the public top 2,000, rank correlation between the boards is 0.09. The public board showed each team's best of N draws (median N = 21 among those teams).
+- *318th write-up (Hikari_30, 0.17 private):*
+  - The agent: prompt-only 31B, thinking budget 512, `sed -n` reads, chained read-only commands, and `timeout_seconds: 180`, which the scorer reuses as the hidden pytest timeout.
+  - Inside noise or worse: LoRA SFT and DPO, two-phase locate-then-edit, longer caps.
+  - Main failure: sessions that never edit. 218 of 240 no-edit sessions had seen the gold file at about step 1.
+
+**What this changes in our retrospective:**
+- The 7-task gap to the public 0.24 was mostly best-of-N inflation. On true level we were about 1–2 tasks below the best legitimate teams.
+- What cost us the most on the private board was the final pick: v17 scored 0.13 privately, while two of our own runs scored 0.17. But no public-score rule could have found them, since their public scores were 0.08 and 0.10.
+
 ### Nov 30: slot 3, v32r2 submitted (ref 59149024)
 
 - **Shrey:** "Yes, submit v32r2" (final-week plan slot 3; also the tie rule's pick, v32 on a tie).
