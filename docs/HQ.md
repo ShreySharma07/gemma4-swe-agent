@@ -1466,3 +1466,6 @@ Built paired 4-minute control and reproduction variants from v17. Budget across 
 Compiler v33 rejected copied .DS_Store files. Rebuilt both clean archives and verified both passed compiler v34. Private solver-only inputs finished. Paired pilot v1 launched (shreysharma07/gemma4-lora-gate-v33-f3-pilot). Independent CPU grading is required for any solve comparison.
 
 **V33 decision: stop before held-out evaluation.** Independent grading: challenger 7/12, control 8/12, 0 gains/1 loss, exact McNemar p=1.00; all 24 verified without harness errors. Zero of eight eligible challenger runs had the required inline assertion pair (threshold four); two repeated print probes. Four challenger patches contained reproduction-named files. Keep scored v17 as main finalist and preserve remaining E4B slots. After Dec 2 the first experiment remains the original-wording, repo-held-out gate. Correction training still lacks the required behavioral evidence.
+
+### Dec 6 · E4B training architecture guide
+Documented the T3/T4 data path, FSDP and replicated LoRA boundary, long-context memory handling, and paired rollout results in [the HTML guide](e4b-training.html).
