@@ -5,7 +5,59 @@
 :root{color-scheme:light;--ink:#152f36;--green:#176755;--paper:#faf8f2;--line:#c8d3ca}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 "Source Sans 3",system-ui,sans-serif}main,header>div{max-width:960px;margin:auto;padding:32px 24px}header{background:#123c3b;color:#f7f5e9}h1,h2{font-family:"Instrument Serif",Georgia,serif;font-weight:500;line-height:1.12}h1{font-size:clamp(38px,6vw,72px);max-width:780px;margin:20px 0}header p{max-width:690px}h2{font-size:34px;margin:0 0 18px}section{padding:32px 0;border-bottom:1px solid var(--line)}a{color:var(--green)}nav,.flow,.ranks{display:flex;gap:12px;flex-wrap:wrap}nav a{font-size:15px}.flow a,.ranks span{flex:1 1 140px;padding:14px;border:1px solid var(--line);border-top:4px solid var(--green);background:white;text-decoration:none}.flow strong,.ranks b{display:block}summary{cursor:pointer;color:var(--green);font-weight:650}details{padding:12px 0;border-bottom:1px solid var(--line)}code{font-size:.92em}aside{padding:14px 20px;background:#e1efe6}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:8px;text-align:left;border-bottom:1px solid var(--line)}small{color:#46605e}li+li{margin-top:8px}@media print{header{background:white;color:black}nav{display:none}details::details-content{display:block}}
 </style>
 <header><div>Gemma 4 Developer Agent · Architecture guide<h1>How we taught E4B to repair code</h1><p>A 31B agent supplied worked examples. A smaller E4B model learned to predict the teacher’s next action. Four NVIDIA L4 GPUs shared the training workload, and the final submission carried the learned adapter.</p></div></header>
-<main><nav aria-label="Guide sections"><a href="#data">Training data</a><a href="#step">One optimizer step</a><a href="#memory">Memory</a><a href="#serve">Serving</a><a href="#results">Results</a></nav>
+<main><nav aria-label="Guide sections"><a href="#decoder">Full transformer</a><a href="#data">Training data</a><a href="#step">One optimizer step</a><a href="#memory">Memory</a><a href="#serve">Serving</a><a href="#results">Results</a></nav>
+<section id="decoder"><h2>The complete E4B text transformer</h2>
+<p>Follow the arrows from the token embedding to the vocabulary head. Select any of the 42 decoder blocks to open its wiring, then select a query head to trace its key/value connection.</p>
+<div class="schematic"><div class="overview"><h3>Token path</h3>
+<div class="port">Token IDs → embedding lookup<br><small>2,560 features per position</small></div><div class="wire">↓</div>
+<div id="decoderStack" aria-label="Decoder layers in execution order"></div><small>Read left to right, then down. Every sixth block uses global attention. Double borders mark layers that reuse earlier keys and values.</small>
+<div class="wire">↓</div><div class="port">Final RMSNorm → tied vocabulary head<br><small>262,144 token scores → logit soft cap → next-token distribution</small></div>
+<p><b>Side input to every block</b><br>Each token also supplies a 256-feature vector per layer. Gemma combines a token-specific lookup with a projection of the input embedding to build this side input.</p>
+</div><div class="zoom"><h3 id="blockTitle"></h3><small id="blockMeta"></small>
+<div class="wire">↓ incoming residual stream</div>
+<div class="branch"><b>RMSNorm → attention projections</b><p id="projections"></p><div class="headgroups" id="heads"></div><p id="headReadout" aria-live="polite"></p>
+<div class="port" id="mergeHeads"></div><div class="wire">↓ post-attention RMSNorm</div></div>
+<div class="sum">⊕ Add the incoming stream</div>
+<div class="wire">↓</div><div class="branch"><b>RMSNorm → gated feed-forward network</b>
+<div class="ffbranches"><span>gate_proj → GELU</span><span>up_proj</span></div><div class="wire">↘ elementwise multiply ↙</div><div class="port">down_proj → 2,560 features</div><div class="wire">↓ post-feed-forward RMSNorm</div></div>
+<div class="sum">⊕ Add the pre-feed-forward stream</div><div class="wire">↓</div>
+<div class="port">Per-layer input gate × 256-feature side input<br><small>Project back → normalize → residual add → layer scaling</small></div><div class="wire" id="blockExit"></div>
+</div></div><p><b>Where training acts.</b> The adapter learned corrections to Q, O, gate, up and down in all 42 blocks, plus K and V in the first 24. That gives 42 × 5 + 24 × 2 = <b>258 adapted projections</b>. The heads are slices of projected tensors; each projection carries one adapter for all its heads.</p>
+<small>Architecture sources · <a href="../kaggle/train/lc_probe_smoke_e4b/">Project checkpoint configuration in the smoke notebook</a> · <a href="../kaggle/train/trainkit/fix_attention.py">Grouped attention implementation</a> · <a href="https://huggingface.co/docs/transformers/model_doc/gemma4">Transformers model documentation</a></small></section>
+<style>
+.schematic{display:grid;grid-template-columns:minmax(230px,0.8fr) minmax(0,1.25fr);gap:18px;align-items:start}.overview,.zoom{border:1px solid var(--line);background:white;padding:16px;border-radius:12px}.schematic h3{margin:0 0 8px}.port,.sum,.ffbranches span{padding:8px;border:1px solid #a6bdb4;background:#edf4ef;border-radius:6px;text-align:center}.wire{text-align:center;font-size:14px;color:#45615a;padding:4px}.branch{border:1px solid #9cb9ae;border-right:4px double #36715f;padding:12px;border-radius:8px}.branch p{font-size:15px;margin:8px 0}.sum{background:#fff2db;border-color:#ccb38d}.headgroups,.ffbranches{display:grid;grid-template-columns:1fr 1fr;gap:6px}.headgroup{border:1px solid #a6bdb4;border-radius:6px;text-align:center;padding:6px;background:#f6f7f2}.headgroup.on{background:#dfefe4;border-color:#176755}.headgroup small{display:block}.schematic button{cursor:pointer;font:inherit;color:var(--ink);background:white;border:1px solid #8aa599;border-radius:5px}.schematic button:focus-visible{outline:3px solid #ad641e;outline-offset:1px}.headgroup button{font-size:14px;padding:4px;margin:2px}.schematic button[aria-pressed=true]{background:#164d42;color:white}#decoderStack{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:8px}#decoderStack button{padding:6px 1px;font-size:14px}#decoderStack .global{background:#d0e6d8}#decoderStack .shared{border:3px double #6a897b}#decoderStack [aria-pressed=true]{color:white;background:#164d42}.ffbranches{margin-top:6px;font-size:14px}@media(max-width:700px){.schematic{grid-template-columns:1fr}}
+</style>
+<script>
+(()=>{
+ const get=id=>document.getElementById(id);
+ let layer=1,head=1;
+ function show(){
+  const global=layer%6===0,shared=layer>24,dim=global?512:256,source=shared?(global?24:23):layer;
+  get('blockTitle').textContent='Decoder block '+layer+' of 42';
+  get('blockMeta').textContent=(global?'Global causal attention · entire prefix':'Sliding causal attention · latest 512 positions')+' · '+dim+' features per head';
+  get('projections').textContent=shared?'Project fresh queries. Read keys and values saved by block '+source+' for this attention type.':'Project eight queries, two keys and two values per position. Normalize the heads and apply rotary position information to queries and keys.';
+  get('blockExit').textContent=layer===42?'↓ final RMSNorm and vocabulary head':'↓ decoder block '+(layer+1);
+  get('mergeHeads').textContent='Concatenate 8 × '+dim+' features → o_proj → 2,560 features';
+  const group=Math.ceil(head/4);
+  get('headReadout').textContent='Q'+head+' scores visible positions against K'+group+' from block '+source+'. Softmax turns those scores into weights. Their weighted sum of V'+group+' produces this head’s '+dim+' output features.';
+  get('decoderStack').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i+1===layer));
+  get('heads').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i+1===head));
+  get('heads').querySelectorAll('.headgroup').forEach((g,i)=>g.classList.toggle('on',i+1===group));
+ }
+ for(let n=1;n<=42;n++){
+  const b=document.createElement('button');b.textContent=n;b.className=[n%6===0?'global':'',n>24?'shared':''].join(' ');
+  b.setAttribute('aria-label','Layer '+n+', '+(n%6===0?'global':'sliding')+' attention');b.onclick=()=>{layer=n;show()};get('decoderStack').append(b);
+ }
+ for(let g=1;g<=2;g++){
+  const box=document.createElement('div');box.className='headgroup';
+  for(let q=4*g-3;q<=4*g;q++){
+   const b=document.createElement('button');b.textContent='Q'+q;b.setAttribute('aria-label','Trace query head '+q);b.onclick=()=>{head=q;show()};box.append(b);
+  }
+  const label=document.createElement('small');label.textContent='↳ shared K'+g+' / V'+g;box.append(label);get('heads').append(box);
+ }
+ show();
+})();
+</script>
 <section id="lab" aria-labelledby="labtitle"><h2 id="labtitle">Inside the model and the four GPUs</h2>
 <div class="modes" aria-label="Choose a diagram"><button data-mode="model">Gemma decoder</button><button data-mode="train">Training update</button><button data-mode="serve">vLLM generation</button></div>
 <div class="canvas"><div class="track" id="stages" aria-label="Choose a stage"></div>

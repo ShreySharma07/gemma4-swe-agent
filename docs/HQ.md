@@ -1471,3 +1471,5 @@ Compiler v33 rejected copied .DS_Store files. Rebuilt both clean archives and ve
 Documented the T3/T4 data path, FSDP and replicated LoRA boundary, long-context memory handling, and paired rollout results in [the HTML guide](e4b-training.html).
 
 Added interactive decoder, distributed training and serving diagrams to the E4B guide, including a 42-layer attention explorer.
+
+Expanded the guide with the full E4B text decoder, 42 selectable blocks and grouped query-head wiring.
