@@ -6,6 +6,65 @@
 </style>
 <header><div>Gemma 4 Developer Agent · Architecture guide<h1>How we taught E4B to repair code</h1><p>A 31B agent supplied worked examples. A smaller E4B model learned to predict the teacher’s next action. Four NVIDIA L4 GPUs shared the training workload, and the final submission carried the learned adapter.</p></div></header>
 <main><nav aria-label="Guide sections"><a href="#data">Training data</a><a href="#step">One optimizer step</a><a href="#memory">Memory</a><a href="#serve">Serving</a><a href="#results">Results</a></nav>
+<section id="lab" aria-labelledby="labtitle"><h2 id="labtitle">Inside the model and the four GPUs</h2>
+<div class="modes" aria-label="Choose a diagram"><button data-mode="model">Gemma decoder</button><button data-mode="train">Training update</button><button data-mode="serve">vLLM generation</button></div>
+<div class="canvas"><div class="track" id="stages" aria-label="Choose a stage"></div>
+<div id="frame" aria-live="polite"></div><div id="layerControl" hidden><label for="layer">Inspect decoder layer <output id="layerNumber">1</output> of 42</label><input id="layer" type="range" min="1" max="42" value="1"><div class="layers" id="layerMap" aria-hidden="true"></div><p id="layerInfo" aria-live="polite"></p></div>
+<div class="pager"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></div>
+<noscript>Enable JavaScript to step through the diagrams. The training walkthrough below also works without it.</noscript></section>
+<style>
+.modes,.track,.pager,.blocks{display:flex;gap:8px;flex-wrap:wrap}.modes{margin-bottom:12px}.canvas{border:1px solid var(--line);background:#fff;padding:clamp(12px,3vw,28px);border-radius:12px}.canvas button,.modes button{font:inherit;color:var(--ink);background:#faf8f2;border:1px solid #81958e;padding:6px 12px;border-radius:6px;cursor:pointer}.modes [aria-pressed=true],.track [aria-current=step]{background:#154f46;color:white}.track button{font-size:14px}.pager{align-items:center;justify-content:space-between;margin-top:20px}.pager button:disabled{opacity:.45;cursor:default}.gpuGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.lane,.block{background:#edf4ef;border:1px solid #aac7b8;border-radius:8px;padding:12px;overflow-wrap:anywhere}.lane strong,.lane small,.block strong{display:block}.lane em,.block em{display:block;font:14px/1.5 ui-monospace,monospace;margin-top:8px;color:#124d40}.block{flex:1 1 120px}.block.active{border:2px solid #176755;background:#d6ede0}.blocks{align-items:stretch}.layers{display:flex;gap:2px}.layers i{height:18px;background:#c5d7d0;flex:1}.layers i.global{background:#347367}.layers i.selected{outline:2px solid #7b3912;outline-offset:1px}#layer{width:100%;accent-color:#176755}.canvas h3{margin-bottom:8px}.canvas button:focus-visible,.modes button:focus-visible{outline:3px solid #ac592b;outline-offset:2px}@media(max-width:650px){.gpuGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script>
+(()=>{
+const model=[
+['Encode','Transformers loads the checkpoint','Hugging Face Transformers supplies the Gemma model class and tokenizer. The training data already contains token IDs in that vocabulary. PyTorch executes the model as tensor operations. The example below is schematic; a word can span several tokens.'],
+['Embed','Turn IDs into vectors','Each token ID selects a learned vector of 2,560 numbers. E4B also has a token-specific input for each layer. The text repair task uses the language decoder; the image and audio towers stay idle.'],
+['Attend','Inspect the decoder stack','Inside a decoder block, attention uses queries and keys to score relevant earlier positions and mixes their value vectors. E4B has eight query heads and two key/value heads. Move the slider to see which prior tokens the chosen layer can consult directly.'],
+['Transform','Change the representation','The gated feed-forward network transforms each position through gate, up and down projections. Residual connections carry information around the attention and feed-forward sublayers. LoRA adds a learned correction to selected projections inside these blocks.'],
+['Predict','Score the next token','After the final decoder block and normalization, the tied output head converts the hidden vector into vocabulary scores. During training these scores enter cross-entropy. During serving they drive token selection.']
+];
+const training=[
+['Shard','Place the model and data','torchrun launches one PyTorch process per L4. FSDP partitions frozen decoder weights between ranks. Each rank owns different training windows and keeps a full copy of the small LoRA adapter. W₀…W₃ below are shards of one example layer.'],
+['Gather','Reconstruct the active layer','An FSDP all-gather exchanges shards so each rank can run the whole active layer on its own window. This repeats through the decoder. The host-resident embedding and output head follow their own memory path.'],
+['Forward','Learn from a recorded decision','Each rank predicts the recorded next tokens in parallel across positions with causal attention. A zero-weight issue or tool-result token provides context. A supervised teacher token contributes weighted cross-entropy. PyTorch records the operations needed for backward.'],
+['Backward','Accumulate two microsteps','Autograd propagates the loss through the frozen model into the LoRA matrices. Checkpointed intermediates are recomputed as needed. The second window on each rank repeats forward and backward, accumulating gradients for eight windows in total.'],
+['Reduce','Give each GPU part of the update','ShardedAdamW uses reduce-scatter to sum the four adapter gradients and give each rank a different slice. The losses already used one denominator across all eight windows. The global gradient norm determines clipping.'],
+['Update','Publish the new adapter','Each rank updates its own FP32 master slice with AdamW. An all-gather distributes the updated values so all ranks start the next step with identical adapter weights. Rank 0 writes the adapter at export time.']
+];
+const serving=[
+['Load','Start the inference engine','The submission configuration names a quantized W4A16 base and an exported PEFT adapter. vLLM loads both and uses tensor parallelism across four L4s. The lanes show cooperating workers on one request.'],
+['Prefill','Read the issue and tool history','All four workers process the same prompt. Tensor parallelism splits supported projections across GPUs and combines partial results. The engine stores attention keys and values for reuse during generation.'],
+['Decode','Generate one more token','The workers jointly compute the next-token scores using the prompt cache and the active adapter. vLLM selects a token under the sampling configuration and extends the cache. Decode repeats until the response ends.'],
+['Tool turn','Return control to the agent','A generated tool call goes to the agent harness. The harness executes the command in the task sandbox and appends its result to the conversation. The next model request can use that evidence to edit, test or submit a patch.']
+];
+const modes={model,train:training,serve:serving}, saved={model:0,train:0,serve:0};
+let mode='model';
+const el=id=>document.getElementById(id);
+const tokens=['Token IDs','Embeddings','Attention','Feed-forward','Output head'],examples=['issue → IDs','ID → vector','mix positions','mix features','next-token scores'];
+const windows=['A / E','B / F','C / G','D / H'];
+function lane(stage,i){
+ if(mode==='serve')return [['TP weight slice '+i,'Same adapter request'],['Prompt · same issue','Projection slice '+i],['Current token · shared','Partial computation '+i],['Waiting for next request','Tool runs in sandbox']][stage];
+ return [['Frozen W'+i,'Windows '+windows[i]],['Full active W','Window '+windows[i][0]],['Forward '+windows[i][0],'Weighted token loss'],['Windows '+windows[i],'Local adapter gradient'],['Summed gradient slice '+i,'FP32 optimizer shard'],['Updated slice '+i,'Full adapter after gather']][stage];
+}
+function updateLayer(){
+ const n=Number(el('layer').value);el('layerNumber').textContent=n;
+ el('layerMap').innerHTML=Array.from({length:42},(_,i)=>'<i class="'+[(i+1)%6===0?'global':'',i+1===n?'selected':''].join(' ')+'"></i>').join('');
+ el('layerInfo').textContent='Layer '+n+' · '+(n%6===0?'Global attention can consult all preceding positions in the sequence.':'Sliding attention uses a 512-token window. Earlier information can still arrive through previous layers.')+' '+(n>24?'This layer reuses keys and values from an earlier layer.':'This layer has its own key and value projections.')+' Dark bars mark global layers.';
+}
+function render(){
+ const steps=modes[mode],s=saved[mode],item=steps[s];
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ el('stages').replaceChildren(...steps.map(([name],i)=>{const b=document.createElement('button');b.textContent=name;if(i===s)b.setAttribute('aria-current','step');b.onclick=()=>{saved[mode]=i;render();el('stages').children[i].focus()};return b}));
+ const diagram=mode==='model'?'<div class="blocks">'+tokens.map((v,i)=>'<div class="block '+(i===s?'active':'')+'"><strong>'+v+'</strong><em>'+examples[i]+'</em></div>').join('')+'</div>':'<div class="gpuGrid">'+windows.map((_,i)=>{const [a,b]=lane(s,i);return '<div class="lane"><small>L4 · rank '+i+'</small><strong>'+a+'</strong><em>'+b+'</em></div>'}).join('')+'</div>';
+ el('frame').innerHTML='<h3>'+item[1]+'</h3>'+diagram+'<p>'+item[2]+'</p>';
+ el('layerControl').hidden=mode!=='model'||s!==2;el('count').textContent=(s+1)+' / '+steps.length;
+ el('back').disabled=s===0;el('next').disabled=s===steps.length-1;
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;render()});
+el('back').onclick=()=>{saved[mode]--;render()};el('next').onclick=()=>{saved[mode]++;render()};el('layer').oninput=updateLayer;updateLayer();render();
+})();
+</script>
 <section><h2>Follow one repair episode</h2><div class="flow"><a href="#data"><strong>31B teacher →</strong>Resolved issue and tool history</a><a href="#step"><strong>PyTorch trainer →</strong>Weighted next-token prediction</a><a href="#serve"><strong>LoRA export →</strong>Learned changes to E4B</a><a href="#results"><strong>Agent evaluation</strong>Patch tested on a real issue</a></div></section>
 <section id="data"><h2>What the student saw</h2><p>Imagine a teacher locating a faulty function, editing it, running a test and submitting a patch. We kept the sequence leading to a successful repair. Each tool result became context for the next decision. The training target was the teacher’s recorded response, including its reasoning and tool calls.</p>
 <aside><b>Example, simplified</b><br>Issue text + previous turns + test failure → predict the teacher’s next edit, one token at a time.</aside>

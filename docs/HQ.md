@@ -1469,3 +1469,5 @@ Compiler v33 rejected copied .DS_Store files. Rebuilt both clean archives and ve
 
 ### Dec 6 · E4B training architecture guide
 Documented the T3/T4 data path, FSDP and replicated LoRA boundary, long-context memory handling, and paired rollout results in [the HTML guide](e4b-training.html).
+
+Added interactive decoder, distributed training and serving diagrams to the E4B guide, including a 42-layer attention explorer.
